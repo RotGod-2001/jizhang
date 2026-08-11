@@ -6,3 +6,12 @@ uploads/
 .workbuddy/
 test_import.csv
 *.bat
+
+# 敏感/大数据文件
+data.db
+文档/*.xlsx
+图片/*.png
+图片/*.jpg
+uploads/
+backups/
+
