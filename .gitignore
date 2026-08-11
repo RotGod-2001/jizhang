@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+*.pyo
+backups/
+uploads/
+.workbuddy/
+test_import.csv
+*.bat

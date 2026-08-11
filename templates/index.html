@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>智能记账 - 多用户多账本收支管理</title>
+<link rel="stylesheet" href="/static/css/style.css?v=2">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+<div id="js-error" style="display:none;background:#7f1d1d;color:#fca5a5;padding:12px;font-size:13px;margin:8px;border-radius:8px"></div>
+<script>
+window.onerror = function(msg, url, line) {
+    var el = document.getElementById('js-error');
+    if(el){el.style.display='block';el.textContent='JS错误: '+msg+' (行'+line+')';}
+};
+</script>
+<div class="app">
+    <!-- 侧边栏 -->
+    <aside class="sidebar">
+        <div class="logo">
+            <span class="logo-icon">💰</span>
+            <span class="logo-text">智能记账</span>
+        </div>
+        <nav class="nav">
+            <a class="nav-item active" data-page="analytics" onclick="switchPage('analytics')">
+                <span class="nav-icon">📊</span> 数据分析
+            </a>
+            <a class="nav-item" data-page="records" onclick="switchPage('records')">
+                <span class="nav-icon">📋</span> 收支记录
+            </a>
+            <a class="nav-item" data-page="recognize" onclick="switchPage('recognize')">
+                <span class="nav-icon">➕</span> 添加收支
+            </a>
+        </nav>
+        <div class="user-section">
+            <div class="section-label">📚 账本</div>
+            <div id="bookSwitcher"><div class="user-list"></div></div>
+        </div>
+        <div class="user-section" id="userSwitcher">
+            <div class="section-label">👤 用户</div>
+            <div class="user-list"></div>
+        </div>
+        <div class="user-section backup-section">
+            <div class="section-label">💾 数据</div>
+            <div class="backup-btns">
+                <button class="btn-backup" onclick="exportData()">📤 导出</button>
+                <button class="btn-backup" onclick="document.getElementById('importDataInput').click()">📥 导入</button>
+                <input type="file" id="importDataInput" accept=".json" onchange="importBackupData(this)" hidden>
+                <button class="btn-backup" onclick="manualBackup()">🔄 备份</button>
+            </div>
+        </div>
+        <div class="sidebar-footer">
+            <div class="month-selector">
+                <button onclick="changeMonth(-1)">◀</button>
+                <span id="currentMonth">2024-01</span>
+                <button onclick="changeMonth(1)">▶</button>
+                <button class="btn-month-all" onclick="showAllMonths()">📅 全部</button>
+            </div>
+            <div class="lan-access" id="lanAccess">
+                <div class="lan-title">📱 手机访问</div>
+                <div class="lan-url" id="lanUrl">加载中...</div>
+                <div class="lan-status" id="lanStatus">🟢 可访问</div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- 主内容区 -->
+    <main class="main">
+        <!-- 仪表盘 -->
+        <section id="page-analytics" class="page active">
+            <div class="analytics-header">
+                <h2>📊 数据分析</h2>
+            </div>
+            <div class="summary-cards" id="summaryCards"></div>
+            <div class="chart-row">
+                <div class="chart-box">
+                    <h3>收支趋势</h3>
+                    <canvas id="trendChart"></canvas>
+                </div>
+                <div class="chart-box">
+                    <h3>支出分类</h3>
+                    <canvas id="categoryChart"></canvas>
+                </div>
+            </div>
+            <div class="chart-row">
+                <div class="chart-box full">
+                    <h3>月度对比柱状图</h3>
+                    <canvas id="compareChart"></canvas>
+                </div>
+            </div>
+            <div class="stats-grid" id="statsGrid"></div>
+        </section>
+
+        <!-- 收支记录 -->
+        <section id="page-records" class="page">
+            <div class="page-header">
+                <h2>📋 收支记录</h2>
+                <div class="header-actions">
+                    <button class="btn btn-ghost btn-sm" id="btnBatchDelete" onclick="batchDeleteRecords()" style="display:none;color:var(--danger)">🗑️ 批量删除 (<span id="batchDelCount">0</span>)</button>
+                    <button class="btn btn-primary" onclick="openRecordModal()">+ 添加记录</button>
+                </div>
+            </div>
+            <div class="filter-bar">
+                <label class="select-all-row"><input type="checkbox" id="selectAllRecords" onchange="toggleSelectAll()"> 全选</label>
+                <select id="filterType" onchange="loadRecords()">
+                    <option value="">全部类型</option>
+                    <option value="expense">支出</option>
+                    <option value="income">收入</option>
+                </select>
+                <select id="filterCategory" onchange="loadRecords()">
+                    <option value="">全部分类</option>
+                </select>
+                <select id="sortBy" onchange="loadRecords()">
+                    <option value="date_desc">日期 🔽</option>
+                    <option value="date_asc">日期 🔼</option>
+                    <option value="amount_desc">金额 🔽</option>
+                    <option value="amount_asc">金额 🔼</option>
+                    <option value="category">分类</option>
+                </select>
+                <input type="text" id="filterSearch" placeholder="搜索描述..." oninput="loadRecords()">
+            </div>
+            <div class="record-list" id="allRecords"></div>
+            <div class="pagination" id="pagination"></div>
+        </section>
+
+        <!-- 图片识别 -->
+        <section id="page-recognize" class="page">
+            <h2>➕ 添加收支</h2>
+            <p class="subtitle">支持识别彩色图片、票据、收据、Logo图标 - 自动提取金额与分类</p>
+            <div class="upload-area" id="uploadArea">
+                <div class="upload-zone" id="dropZone">
+                    <div class="upload-icon">📸</div>
+                    <p>拖拽图片到此处 或 点击选择</p>
+                    <p class="upload-hint">支持 JPG/PNG/GIF/BMP/WEBP，最多20张</p>
+                    <input type="file" id="fileInput" multiple accept="image/*" hidden>
+                    <button class="btn btn-outline" onclick="document.getElementById('fileInput').click()">选择图片</button>
+                </div>
+                <div class="preview-grid" id="previewGrid"></div>
+                <div class="upload-actions" id="uploadActions" style="display:none">
+                    <button class="btn btn-primary" onclick="startRecognition()">
+                        🚀 开始识别 (<span id="uploadCount">0</span>张)
+                    </button>
+                    <button class="btn btn-ghost" onclick="clearPreviews()">清空</button>
+                </div>
+            </div>
+            <div class="recognition-progress" id="recognitionProgress" style="display:none">
+                <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+                <p id="progressText">识别中...</p>
+            </div>
+            <div class="recognition-results" id="recognitionResults"></div>
+            <div class="import-section">
+                <div class="import-header" onclick="document.getElementById('recognizeImportFile').click()">
+                    📥 导入文档
+                    <span class="import-desc">CSV / Excel 文件</span>
+                </div>
+                <input type="file" id="recognizeImportFile" accept=".csv,.xlsx,.xls" onchange="handleImportFile(this)" hidden>
+            </div>
+        </section>
+
+        <!-- 统计分析 -->
+        
+    </main>
+</div>
+
+<!-- 添加/编辑记录的模态框 -->
+<div class="modal-overlay" id="recordModal">
+    <div class="modal">
+        <div class="modal-header">
+            <h3 id="modalTitle">添加记录</h3>
+            <button class="btn-close" onclick="closeRecordModal()">✕</button>
+        </div>
+        <div class="modal-body">
+            <div class="type-toggle">
+                <button class="type-btn expense active" data-type="expense" onclick="toggleType('expense')">💸 支出</button>
+                <button class="type-btn income" data-type="income" onclick="toggleType('income')">💰 收入</button>
+            </div>
+            <div class="form-group">
+                <label>金额</label>
+                <input type="number" id="recordAmount" placeholder="0.00" step="0.01" min="0">
+            </div>
+            <div class="form-group">
+                <label>分类</label>
+                <div class="category-grid" id="categoryGrid"></div>
+            </div>
+            <div class="form-group">
+                <label>日期</label>
+                <input type="date" id="recordDate">
+            </div>
+            <div class="form-group">
+                <label>描述</label>
+                <input type="text" id="recordDesc" placeholder="备注说明...">
+            </div>
+            <input type="hidden" id="recordId">
+            <input type="hidden" id="recordType" value="expense">
+            <input type="hidden" id="recordCategory" value="其他">
+        </div>
+        <div class="modal-footer">
+            <button class="btn btn-ghost" onclick="closeRecordModal()">取消</button>
+            <button class="btn btn-primary" onclick="saveRecord()">保存</button>
+        </div>
+    </div>
+</div>
+
+<!-- 批量确认识别结果 -->
+<div class="modal-overlay" id="batchConfirmModal">
+    <div class="modal modal-lg">
+        <div class="modal-header">
+            <h3>📋 确认识别结果</h3>
+            <button class="btn-close" onclick="closeBatchConfirm()">✕</button>
+        </div>
+        <div class="modal-body" id="batchConfirmBody"></div>
+        <div class="modal-footer">
+            <button class="btn btn-ghost" onclick="closeBatchConfirm()">取消</button>
+            <button class="btn btn-primary" onclick="confirmBatchSave()">全部保存</button>
+        </div>
+    </div>
+</div>
+
+<script src="/static/js/app.js?v=2"></script>
+</body>
+</html>
