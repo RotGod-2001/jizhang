@@ -18,6 +18,7 @@ window.onerror = function(msg, url, line) {
 <div class="app">
     <!-- 侧边栏 -->
     <aside class="sidebar">
+        <div class="sidebar-top">
         <div class="logo">
             <span class="logo-icon">💰</span>
             <span class="logo-text">智能记账</span>
@@ -33,6 +34,7 @@ window.onerror = function(msg, url, line) {
                 <span class="nav-icon">➕</span> 添加收支
             </a>
         </nav>
+        </div>
         <div class="user-section">
             <div class="section-label">📚 账本</div>
             <div id="bookSwitcher"><div class="user-list"></div></div>
@@ -98,6 +100,7 @@ window.onerror = function(msg, url, line) {
                 <h2>📋 收支记录</h2>
                 <div class="header-actions">
                     <button class="btn btn-ghost btn-sm" id="btnBatchDelete" onclick="batchDeleteRecords()" style="display:none;color:var(--danger)">🗑️ 批量删除 (<span id="batchDelCount">0</span>)</button>
+                    <button class="btn btn-ghost btn-sm" onclick="fixRecordTimes()" title="为只有日期的记录推测时分">⏱️ 修复时间</button>
                     <button class="btn btn-primary" onclick="openRecordModal()">+ 添加记录</button>
                 </div>
             </div>
@@ -184,8 +187,8 @@ window.onerror = function(msg, url, line) {
                 <div class="category-grid" id="categoryGrid"></div>
             </div>
             <div class="form-group">
-                <label>日期</label>
-                <input type="date" id="recordDate">
+                <label>日期时间</label>
+                <input type="datetime-local" id="recordDate">
             </div>
             <div class="form-group">
                 <label>描述</label>

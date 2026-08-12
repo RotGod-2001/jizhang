@@ -23,6 +23,7 @@ CORS(app)
 app.config['MAX_CONTENT_LENGTH'] = 50 * 1024 * 1024  # 50MB
 app.config['UPLOAD_FOLDER'] = os.path.join(os.path.dirname(__file__), 'uploads')
 app.config['DATABASE'] = os.path.join(os.path.dirname(__file__), 'data.db')
+DB_PATH = app.config['DATABASE']  # 备份引用
 
 os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
 
@@ -390,6 +391,28 @@ class ImageRecognizer:
 
         today = datetime.now()
 
+        # 3.5) 扫描全图找锚点日期："今天"优先(与公历对齐)，其次完整日期，最后 MM-DD
+        anchor_date = None
+        full_date_pattern = re.compile(r'(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})')
+        md_date_pattern = re.compile(r'(\d{1,2})[-/月](\d{1,2})[日]?')
+        for t in texts:
+            txt = t['text']
+            if '今天' in txt:
+                anchor_date = today.strftime('%Y-%m-%d')
+                break
+            m = full_date_pattern.search(txt)
+            if m:
+                anchor_date = f'{int(m.group(1))}-{int(m.group(2)):02d}-{int(m.group(3)):02d}'
+                break
+            m = md_date_pattern.search(txt)
+            if m:
+                mm, dd = int(m.group(1)), int(m.group(2))
+                yy = today.year
+                if mm > today.month + 6:
+                    yy -= 1
+                anchor_date = f'{yy}-{mm:02d}-{dd:02d}'
+                # 不 break，继续找更完整的日期
+
         for i, amt in enumerate(sorted_amounts):
             # 当前行Y范围：金额上下浮动
             y_top = amt['y'] - row_height * 0.2  # 顶部留少量
@@ -473,7 +496,7 @@ class ImageRecognizer:
                         time_text = d['date']
                         break
 
-            date_str = self._normalize_date(time_text, today)
+            date_str = self._normalize_date(time_text, today, anchor_date)
 
             # 收支类型
             trans_type = 'income' if amt['sign'] == '+' else 'expense'
@@ -507,32 +530,49 @@ class ImageRecognizer:
 
         return transactions
 
-    def _normalize_date(self, time_text, today):
-        """将 '今天 12:25' / '08-09 21:03' 标准化为 YYYY-MM-DD"""
+    def _normalize_date(self, time_text, today, anchor_date=None):
+        """将 '今天 12:25' / '08-09 21:03' / '2026-08-11 09:39' 标准化为 YYYY-MM-DD HH:MM
+        anchor_date: 同一张截图里识别到的基准日期(YYYY-MM-DD)，用于推测其他交易
+        """
         if not time_text:
-            return today.strftime('%Y-%m-%d')
+            return today.strftime('%Y-%m-%d %H:%M')
 
-        # MMDD HH:MM 或 MM-DD HH:MM
-        m = re.search(r'(\d{1,2})[-/月](\d{1,2})', time_text)
+        # 提取时间 HH:MM（如果有）
+        tm = re.search(r'(\d{1,2}):(\d{2})', time_text)
+        time_part = f' {int(tm.group(1)):02d}:{tm.group(2)}' if tm else ''
+
+        # 完整日期 YYYY-MM-DD / YYYY年MM月DD日 / YYYY/MM/DD（优先，避免被MM-DD误解析）
+        m = re.search(r'(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})[日]?', time_text)
+        if m:
+            return f'{int(m.group(1))}-{int(m.group(2)):02d}-{int(m.group(3)):02d}{time_part}'
+
+        # MM-DD HH:MM 或 MM月DD日
+        m = re.search(r'(\d{1,2})[-/月](\d{1,2})[日]?', time_text)
         if m:
             mm, dd = int(m.group(1)), int(m.group(2))
             yy = today.year
             # 跨年：如果月份比当前大很多，可能是去年
             if mm > today.month + 6:
                 yy -= 1
-            return f'{yy}-{mm:02d}-{dd:02d}'
+            return f'{yy}-{mm:02d}-{dd:02d}{time_part}'
 
-        # 今天 / 昨天 / 明天
-        if '今天' in time_text:
-            return today.strftime('%Y-%m-%d')
+        # 相对日期：今天 / 昨天 / 前天 / 明天
+        from datetime import timedelta
+        if '前天' in time_text:
+            return (today - timedelta(days=2)).strftime('%Y-%m-%d') + time_part
         if '昨天' in time_text:
-            from datetime import timedelta
-            return (today - timedelta(days=1)).strftime('%Y-%m-%d')
+            return (today - timedelta(days=1)).strftime('%Y-%m-%d') + time_part
         if '明天' in time_text:
-            from datetime import timedelta
-            return (today + timedelta(days=1)).strftime('%Y-%m-%d')
+            return (today + timedelta(days=1)).strftime('%Y-%m-%d') + time_part
+        if '今天' in time_text:
+            # '今天' 与公历对齐，不受锚点影响
+            return today.strftime('%Y-%m-%d') + time_part
 
-        return today.strftime('%Y-%m-%d')
+        # 只有时间(HH:MM)：优先用截图内锚点日期，否则用今天
+        if anchor_date:
+            return anchor_date + time_part
+
+        return today.strftime('%Y-%m-%d') + time_part
 
     def _classify_by_text(self, text):
         """根据文本智能推断分类"""
@@ -585,11 +625,13 @@ class ImageRecognizer:
         category = self._classify_by_text(all_text)
 
         today = datetime.now()
-        date_str = today.strftime('%Y-%m-%d')
+        date_str = today.strftime('%Y-%m-%d %H:%M')
         for t in texts:
-            m = re.search(r'(\d{4}[-/年]\d{1,2}[-/月]\d{1,2})', t['text'])
+            m = re.search(r'(\d{4}[-/年]\d{1,2}[-/月]\d{1,2})[日]?\s*(\d{1,2}):(\d{2})?', t['text'])
             if m:
                 date_str = m.group(1).replace('年','-').replace('月','-').replace('日','').replace('/', '-')
+                if m.group(2) and m.group(3):
+                    date_str += f' {int(m.group(2)):02d}:{m.group(3)}'
                 break
 
         description = ''
@@ -1150,10 +1192,13 @@ def save_selected_records():
     skipped = 0
     for r in records:
         if r.get('selected'):
+            date = r.get('date', '')
+            if ' ' not in date:
+                date = _infer_time(r.get('description',''), r.get('category',''), r['type'], date)
             db.execute(
                 'INSERT INTO records(type,amount,category,description,date,source,image_path,book_id) VALUES(?,?,?,?,?,?,?,?)',
                 (r['type'], r['amount'], r['category'],
-                 r['description'], r['date'], '图片识别', filename,
+                 r['description'], date, '图片识别', filename,
                  r.get('book_id'))
             )
             saved += 1
@@ -1334,9 +1379,12 @@ def save_imported_records():
     saved = skipped = 0
     for r in records:
         if r.get('selected') and r.get('amount'):
+            date = r.get('date', '')
+            if ' ' not in date:
+                date = _infer_time(r.get('description',''), r.get('category',''), r['type'], date)
             db.execute(
                 'INSERT INTO records(type,amount,category,description,date,source,book_id) VALUES(?,?,?,?,?,?,?)',
-                (r['type'], r['amount'], r.get('category', '其他'), r.get('description', ''), r['date'], '文档导入', r.get('book_id'))
+                (r['type'], r['amount'], r.get('category', '其他'), r.get('description', ''), date, '文档导入', r.get('book_id'))
             )
             saved += 1
         else:
@@ -1381,11 +1429,15 @@ def _parse_import_row(row, row_num):
     if not amount or amount <= 0:
         return {'error': f'金额无效: {amount_str}'}
 
-    # 解析日期
-    date = datetime.now().strftime('%Y-%m-%d')
+    # 解析日期（保留时分，精确到分钟）
+    date = datetime.now().strftime('%Y-%m-%d %H:%M')
     date_patterns = [
-        (r'(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})[日]?', lambda m: f'{m[1]}-{int(m[2]):02d}-{int(m[3]):02d}'),
-        (r'(\d{4})(\d{2})(\d{2})', lambda m: f'{m[1]}-{m[2]}-{m[3]}'),
+        (r'(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})[日]?\s*(\d{1,2}):(\d{2})',
+         lambda m: f'{m[1]}-{int(m[2]):02d}-{int(m[3]):02d} {int(m[4]):02d}:{m[5]}'),
+        (r'(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})[日]?',
+         lambda m: f'{m[1]}-{int(m[2]):02d}-{int(m[3]):02d}'),
+        (r'(\d{4})(\d{2})(\d{2})',
+         lambda m: f'{m[1]}-{m[2]}-{m[3]}'),
     ]
     for pat, fmt in date_patterns:
         m = re.search(pat, date_str)
@@ -1416,6 +1468,10 @@ def _parse_import_row(row, row_num):
     if not category:
         category = recognizer._classify_by_text(description)
 
+    # 无时间信息时，用逻辑推测时分
+    if ' ' not in date:
+        date = _infer_time(description, category, trans_type, date)
+
     return {
         'type': trans_type,
         'amount': amount,
@@ -1423,6 +1479,74 @@ def _parse_import_row(row, row_num):
         'description': description or '导入记录',
         'date': date
     }
+
+
+def _infer_time(description, category, trans_type, date_str=''):
+    """根据描述/类别/类型推测交易时间，返回 'YYYY-MM-DD HH:MM' 或 None（无信息时不推测）"""
+    desc = description or ''
+    cat = category or ''
+    # 已有日期，无时间则补时分
+    if date_str and ' ' not in date_str:
+        date_str = date_str
+    elif date_str:
+        return date_str  # 已有时间，不用推测
+
+    # 时间关键词 → 具体时分
+    time_hints = [
+        # 餐饮
+        (['早餐','早饭','早点'], '07:30'),
+        (['午餐','午饭','中饭'], '12:00'),
+        (['晚餐','晚饭','夜宵','烧烤','火锅','晚餐'], '18:30'),
+        (['外卖','奶茶','咖啡','下午茶'], '15:00'),
+        # 交通通勤
+        (['地铁','公交','打车','滴滴','出租车','通勤'], '08:30'),
+        (['高铁','火车','机票','航班','动车','飞机'], '10:00'),
+        (['加油','停车','高速费','过路费'], '09:00'),
+        # 购物
+        (['淘宝','京东','拼多多','网购','天猫','下单'], '20:00'),
+        (['超市','便利店','菜市场','买菜'], '18:00'),
+        # 娱乐
+        (['电影','影院','KTV','酒吧','网吧','游戏','健身房'], '19:30'),
+        # 收入类
+        (['工资','薪资','奖金','加班费'], '09:00'),
+        (['兼职','外快','劳务'], '18:00'),
+        (['红包','转账','收款'], '12:00'),
+        (['理财','利息','收益','基金','股票'], '09:30'),
+        (['退款','退货','返现'], '14:00'),
+    ]
+    for keywords, time_str in time_hints:
+        if any(kw in desc for kw in keywords):
+            return f'{date_str} {time_str}'
+
+    # 类别兜底
+    cat_hints = {
+        '餐饮': '12:00', '交通': '08:30', '购物': '18:00',
+        '娱乐': '19:30', '工资': '09:00', '理财': '09:30',
+        '红包': '12:00', '医疗': '10:00', '教育': '09:00',
+        '住房': '09:00', '通讯': '12:00', '服饰': '18:00',
+        '其他': '12:00',
+    }
+    if cat in cat_hints:
+        return f'{date_str} {cat_hints[cat]}'
+
+    # 完全无信息：收入默认早9点，支出默认中午
+    default_time = '09:00' if trans_type == 'income' else '12:00'
+    return f'{date_str} {default_time}'
+
+
+@app.route('/api/records/fix-times', methods=['POST'])
+def fix_record_times():
+    """批量修复：为只有日期没有时间的记录推测时间"""
+    db = get_db()
+    rows = db.execute("SELECT id, date, description, category, type FROM records WHERE date NOT LIKE '% %'").fetchall()
+    updated = 0
+    for r in rows:
+        new_date = _infer_time(r['description'], r['category'], r['type'], r['date'])
+        if new_date and new_date != r['date']:
+            db.execute('UPDATE records SET date=? WHERE id=?', (new_date, r['id']))
+            updated += 1
+    db.commit()
+    return jsonify({'message': f'已修复 {updated} 条记录的时间', 'updated': updated})
 
 
 # 批量删除记录

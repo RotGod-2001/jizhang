@@ -1233,11 +1233,17 @@ h3 {
     .sidebar {
         position: relative;
         width: 100%;
-        flex-direction: row;
-        align-items: center;
+        flex-direction: column;
+        align-items: stretch;
         padding: 8px 12px;
         border-right: none;
         border-bottom: 1px solid var(--border);
+    }
+    .sidebar-top {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 6px;
     }
     .logo { border-bottom: none; padding: 0 8px 0 0; margin-bottom: 0; }
     .logo-text { display: none; }
@@ -1246,6 +1252,27 @@ h3 {
     .nav-item { padding: 8px 10px; font-size: 13px; gap: 4px; }
     .nav-item span:not(.nav-icon) { display: inline; }
     .nav-icon { font-size: 16px; }
+    /* 手机端账本/用户选择器：横向滚动一行 */
+    .user-section { padding: 4px 0; }
+    .user-section .section-label { display: none; }
+    .user-section .user-list {
+        display: flex;
+        flex-direction: row;
+        gap: 6px;
+        overflow-x: auto;
+        padding: 2px 0;
+        -webkit-overflow-scrolling: touch;
+    }
+    .user-section .user-list .user-item,
+    .user-section .user-list .book-item {
+        flex-shrink: 0;
+        padding: 6px 12px;
+        border-radius: 20px;
+        font-size: 12px;
+        white-space: nowrap;
+    }
+    .user-section .user-list .user-item .item-actions,
+    .user-section .user-list .user-item .user-avatar { display: none; }
     .sidebar-footer {
         display: flex;
         gap: 8px;
@@ -1256,6 +1283,7 @@ h3 {
     .month-selector { padding: 6px 8px; font-size: 12px; }
     .month-selector span { min-width: 60px; font-size: 12px; }
     .lan-access { display: none; }
+    .backup-section { display: none; }
     
     .main { margin-left: 0; padding: 16px; }
     .summary-cards { grid-template-columns: repeat(2, 1fr); }
@@ -1291,6 +1319,12 @@ h3 {
     .confirm-list { max-height: 40vh; }
     .transaction-item { flex-direction: column; align-items: flex-start; gap: 4px; }
     .transaction-item .t-amount { text-align: left; }
+    /* 记录行：隐藏复选框，压缩按钮 */
+    .record-select-cb { display: none; }
+    .record-item .record-icon { width: 34px; height: 34px; font-size: 15px; }
+    .record-actions .btn { padding: 4px 6px; font-size: 13px; }
+    .filter-bar select, .filter-bar input { font-size: 13px; }
+    .backup-btns { display: none; }
 }
 
 .row-book-select {

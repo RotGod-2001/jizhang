@@ -92,6 +92,17 @@ function updateTimeRangeButtons() {
 }
 
 // ==================== Toast 通知 ====================
+function formatDate(d) {
+    if (!d) return '';
+    const s = String(d);
+    // 含时间：2026-08-11 09:39 → 08-11 09:39
+    if (s.includes(' ')) {
+        const [day, time] = s.split(' ');
+        return day.slice(5) + ' ' + time.slice(0,5);
+    }
+    return s.slice(5);
+}
+
 function toast(msg, type = 'info') {
     const el = document.createElement('div');
     el.className = `toast ${type}`;
@@ -243,7 +254,7 @@ function renderRecordList(records, containerId) {
                 <div class="desc">${escHtml(r.description||'无描述')}${userName ? `<span class="record-user">${userIcon} ${escHtml(userName)}</span>` : ''}</div>
                 <div class="meta">
                     <span>${r.category}</span>
-                    <span>${r.date}</span>
+                    <span>${formatDate(r.date)}</span>
                     <span class="record-source">${r.source}</span>
                 </div>
             </div>
@@ -272,7 +283,7 @@ function openRecordModal(record) {
         document.getElementById('modalTitle').textContent = '编辑记录';
         document.getElementById('recordId').value = record.id;
         document.getElementById('recordAmount').value = record.amount;
-        document.getElementById('recordDate').value = record.date;
+        document.getElementById('recordDate').value = (record.date || '').replace(' ', 'T');
         document.getElementById('recordDesc').value = record.description || '';
         toggleType(record.type);
         setTimeout(() => {
@@ -283,7 +294,7 @@ function openRecordModal(record) {
         document.getElementById('modalTitle').textContent = '添加记录';
         document.getElementById('recordId').value = '';
         document.getElementById('recordAmount').value = '';
-        document.getElementById('recordDate').value = new Date().toISOString().slice(0,10);
+        document.getElementById('recordDate').value = new Date().toISOString().slice(0,16);
         document.getElementById('recordDesc').value = '';
         document.getElementById('recordCategory').value = '其他';
         toggleType('expense');
@@ -339,7 +350,7 @@ async function saveRecord() {
         amount: parseFloat(document.getElementById('recordAmount').value) || 0,
         category: document.getElementById('recordCategory').value,
         description: document.getElementById('recordDesc').value,
-        date: document.getElementById('recordDate').value,
+        date: (document.getElementById('recordDate').value || '').replace('T', ' '),
         user_id: currentUserId || null,
         book_id: currentBookId || null,
     };
@@ -1185,6 +1196,16 @@ async function saveImportRecords() {
 }
 
 // ==================== 数据备份 ====================
+async function fixRecordTimes() {
+    try {
+        const res = await fetch(`${API}/records/fix-times`, { method:'POST' });
+        const d = await res.json();
+        toast(d.message, 'success');
+        loadRecords();
+        loadAnalytics();
+    } catch(e) { toast('修复失败: ' + e.message, 'error'); }
+}
+
 async function manualBackup() {
     try {
         const res = await fetch(`${API}/backup`, { method:'POST' });
